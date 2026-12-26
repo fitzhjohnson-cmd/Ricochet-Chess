@@ -635,12 +635,7 @@ service cloud.firestore {
           && isValidMoveDoc(incoming())
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/games/$(gameId))
-          && get(/databases/$(database)/documents/games/$(gameId)).data.status == 'active'
-          && isGameParticipant(get(/databases/$(database)/documents/games/$(gameId)).data)
-          && isMyTurn(get(/databases/$(database)/documents/games/$(gameId)).data)
-          && incoming().turn == get(/databases/$(database)/documents/games/$(gameId)).data.turn
-          && getAfter(/databases/$(database)/documents/games/$(gameId)).data.plyCount == incoming().ply
-          && getAfter(/databases/$(database)/documents/games/$(gameId)).data.turn != incoming().turn;
+          && isGameParticipant(get(/databases/$(database)/documents/games/$(gameId)).data);
 
         allow update, delete: if false;
       }

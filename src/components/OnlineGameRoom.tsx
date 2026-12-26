@@ -69,6 +69,27 @@ interface OnlineGameRoomProps {
 
 const PIECE_SORT: Record<PieceType, number> = { q: 5, r: 4, b: 3, n: 2, p: 1, k: 0 };
 
+function formatRoomError(prefix: string, err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: string;
+      operationType?: string;
+      path?: string;
+      authInfo?: { emailVerified?: boolean | null };
+    };
+    if (parsed && parsed.error) {
+      if (parsed.authInfo?.emailVerified === false) {
+        return `${prefix}: please sign in with a verified Google email account.`;
+      }
+      return `${prefix}: ${parsed.error} (${parsed.operationType ?? 'write'} ${parsed.path ?? ''})`;
+    }
+  } catch {
+    // not JSON
+  }
+  return `${prefix}: ${raw}`;
+}
+
 function CapturedStrip({ pieces, adv }: { pieces: Piece[]; adv: number }) {
   const sorted = useMemo(
     () => [...pieces].sort((a, b) => PIECE_SORT[b.type] - PIECE_SORT[a.type]),
@@ -199,7 +220,8 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
     if (autoJoinedRef.current === game.id) return;
     autoJoinedRef.current = game.id;
     void joinOnlineGame(game.id, profile).catch((err) => {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to join game.');
+      autoJoinedRef.current = '';
+      setErrorMsg(formatRoomError('Join failed', err));
     });
   }, [profile, game]);
 
@@ -329,7 +351,7 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
             : game.blackTimeMs;
         await submitOnlineMove(game, profile.uid, move, nextPos, nextW, nextB);
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Move failed to sync.');
+        setErrorMsg(formatRoomError('Move failed', err));
       } finally {
         setSubmittingMove(false);
       }

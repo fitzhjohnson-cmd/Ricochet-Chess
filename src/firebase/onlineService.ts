@@ -11,7 +11,6 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
   type Unsubscribe,
   onSnapshot,
 } from 'firebase/firestore';
@@ -435,52 +434,60 @@ export async function submitOnlineMove(
     ? 'stalemate'
     : '';
 
-  const batch = writeBatch(db);
   const gameRef = doc(db, 'games', game.id);
   const moveRef = doc(db, 'games', game.id, 'moves', moveId);
 
-  batch.update(gameRef, {
-    boardFen: boardToFen(nextPos.board),
-    turn: nextPos.turn,
-    fullMoveNumber: nextPos.fullMoveNumber,
-    castling: castlingToString(nextPos.castling),
-    enPassant: nextPos.enPassantTarget ? squareToAlgebraic(nextPos.enPassantTarget) : '',
-    plyCount: nextPly,
-    capturedByWhite: nextPos.capturedByWhite.map((p) => p.type).slice(0, 16),
-    capturedByBlack: nextPos.capturedByBlack.map((p) => p.type).slice(0, 16),
-    hasLastMove: true,
-    lastMove: serializedLast,
-    whiteTimeMs: Math.max(0, Math.round(nextWhiteTimeMs)),
-    blackTimeMs: Math.max(0, Math.round(nextBlackTimeMs)),
-    drawOfferBy: '',
-    status,
-    winner,
-    endReason,
-    turnStartedAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(moveRef, {
-    ply: nextPly,
-    fullMoveNumber: game.fullMoveNumber,
-    turn: game.turn,
-    playerUid,
-    notation: notation.slice(0, 16),
-    from: serializedLast.from,
-    to: serializedLast.to,
-    piece: serializedLast.piece,
-    captured: serializedLast.captured,
-    promotion: serializedLast.promotion,
-    bounceSquare: serializedLast.bounceSquare,
-    bounceEdge: serializedLast.bounceEdge,
-    isKingCapture: serializedLast.isKingCapture,
-    createdAt: serverTimestamp(),
-  });
+  const safeWhiteMs = Number.isFinite(nextWhiteTimeMs)
+    ? Math.max(0, Math.min(7_200_000, Math.round(nextWhiteTimeMs)))
+    : 0;
+  const safeBlackMs = Number.isFinite(nextBlackTimeMs)
+    ? Math.max(0, Math.min(7_200_000, Math.round(nextBlackTimeMs)))
+    : 0;
 
   try {
-    await batch.commit();
+    await updateDoc(gameRef, {
+      boardFen: boardToFen(nextPos.board),
+      turn: nextPos.turn,
+      fullMoveNumber: nextPos.fullMoveNumber,
+      castling: castlingToString(nextPos.castling),
+      enPassant: nextPos.enPassantTarget ? squareToAlgebraic(nextPos.enPassantTarget) : '',
+      plyCount: nextPly,
+      capturedByWhite: nextPos.capturedByWhite.map((p) => p.type).slice(0, 16),
+      capturedByBlack: nextPos.capturedByBlack.map((p) => p.type).slice(0, 16),
+      hasLastMove: true,
+      lastMove: serializedLast,
+      whiteTimeMs: safeWhiteMs,
+      blackTimeMs: safeBlackMs,
+      drawOfferBy: '',
+      status,
+      winner,
+      endReason,
+      turnStartedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  try {
+    await setDoc(moveRef, {
+      ply: nextPly,
+      fullMoveNumber: game.fullMoveNumber,
+      turn: game.turn,
+      playerUid,
+      notation: notation.slice(0, 16),
+      from: serializedLast.from,
+      to: serializedLast.to,
+      piece: serializedLast.piece,
+      captured: serializedLast.captured,
+      promotion: serializedLast.promotion,
+      bounceSquare: serializedLast.bounceSquare,
+      bounceEdge: serializedLast.bounceEdge,
+      isKingCapture: serializedLast.isKingCapture,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `${path}/moves/${moveId}`);
   }
 }
 
