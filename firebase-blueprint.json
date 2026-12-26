@@ -1,0 +1,400 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Profile",
+      "description": "Public player profile and Elo rating for Ricochet Chess (no PII stored).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public player display name."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL from Google Auth."
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Current Elo rating (starts at 1200, bounded 100..3500)."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total online wins."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total online losses."
+        },
+        "draws": {
+          "type": "integer",
+          "description": "Total online draws."
+        },
+        "bounceWins": {
+          "type": "integer",
+          "description": "Online wins achieved via Bishop bounce King capture."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total finished online games."
+        },
+        "lastSettledGameId": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Most recent game ID used to update this player's rating/stats."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "rating",
+        "wins",
+        "losses",
+        "draws",
+        "bounceWins",
+        "gamesPlayed",
+        "lastSettledGameId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Game": {
+      "title": "Game",
+      "description": "Online Ricochet Chess match room with live clocks and authoritative board state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shareable game room code."
+        },
+        "creatorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostColor": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "whiteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "whiteName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "whiteRating": {
+          "type": "integer"
+        },
+        "whitePhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "blackUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "blackName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "blackRating": {
+          "type": "integer"
+        },
+        "blackPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "finished", "aborted"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "rated": {
+          "type": "boolean"
+        },
+        "timeControl": {
+          "type": "string",
+          "enum": ["1+0", "3+2", "5+0", "10+0", "untimed"]
+        },
+        "baseTimeMs": {
+          "type": "integer"
+        },
+        "incrementMs": {
+          "type": "integer"
+        },
+        "whiteTimeMs": {
+          "type": "integer"
+        },
+        "blackTimeMs": {
+          "type": "integer"
+        },
+        "boardFen": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 90
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "fullMoveNumber": {
+          "type": "integer"
+        },
+        "castling": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "enPassant": {
+          "type": "string",
+          "maxLength": 2
+        },
+        "plyCount": {
+          "type": "integer"
+        },
+        "capturedByWhite": {
+          "type": "array"
+        },
+        "capturedByBlack": {
+          "type": "array"
+        },
+        "hasLastMove": {
+          "type": "boolean"
+        },
+        "lastMove": {
+          "type": "object"
+        },
+        "drawOfferBy": {
+          "type": "string",
+          "enum": ["", "w", "b"]
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["", "w", "b"]
+        },
+        "endReason": {
+          "type": "string",
+          "enum": [
+            "",
+            "king_capture",
+            "bounce_king_capture",
+            "resignation",
+            "timeout",
+            "draw_agreement",
+            "stalemate",
+            "aborted"
+          ]
+        },
+        "rematchGameId": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "creatorUid",
+        "hostColor",
+        "whiteUid",
+        "whiteName",
+        "whiteRating",
+        "whitePhoto",
+        "blackUid",
+        "blackName",
+        "blackRating",
+        "blackPhoto",
+        "status",
+        "isPublic",
+        "rated",
+        "timeControl",
+        "baseTimeMs",
+        "incrementMs",
+        "whiteTimeMs",
+        "blackTimeMs",
+        "boardFen",
+        "turn",
+        "fullMoveNumber",
+        "castling",
+        "enPassant",
+        "plyCount",
+        "capturedByWhite",
+        "capturedByBlack",
+        "hasLastMove",
+        "lastMove",
+        "drawOfferBy",
+        "winner",
+        "endReason",
+        "rematchGameId",
+        "turnStartedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameMove": {
+      "title": "GameMove",
+      "description": "Immutable move record inside a game's moves subcollection.",
+      "type": "object",
+      "properties": {
+        "ply": {
+          "type": "integer"
+        },
+        "fullMoveNumber": {
+          "type": "integer"
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "playerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "notation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "from": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2
+        },
+        "to": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2
+        },
+        "piece": {
+          "type": "string",
+          "enum": ["p", "n", "b", "r", "q", "k"]
+        },
+        "captured": {
+          "type": "string",
+          "maxLength": 1
+        },
+        "promotion": {
+          "type": "string",
+          "maxLength": 1
+        },
+        "bounceSquare": {
+          "type": "string",
+          "maxLength": 2
+        },
+        "bounceEdge": {
+          "type": "string",
+          "enum": ["", "top", "bottom", "left", "right"]
+        },
+        "isKingCapture": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ply",
+        "fullMoveNumber",
+        "turn",
+        "playerUid",
+        "notation",
+        "from",
+        "to",
+        "piece",
+        "captured",
+        "promotion",
+        "bounceSquare",
+        "bounceEdge",
+        "isKingCapture",
+        "createdAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "In-game chat message restricted to the two match participants.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorUid", "authorName", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Public player profiles for leaderboard and opponent cards (no email/PII)."
+    },
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "Active, waiting, and finished online Ricochet Chess games."
+    },
+    "/games/{gameId}/moves/{moveId}": {
+      "schema": { "$ref": "#/entities/GameMove" },
+      "description": "Ordered immutable move history for an online game."
+    },
+    "/games/{gameId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time match chat messages between the two players."
+    }
+  }
+}

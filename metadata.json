@@ -1,0 +1,6 @@
+{
+  "name": "Ricochet Chess",
+  "description": "Standard 8x8 chess where Bishops can bounce once off any empty board edge square at a 90-degree angle starting Move 2. Capture the enemy King to win.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
