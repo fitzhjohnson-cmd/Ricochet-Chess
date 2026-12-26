@@ -351,7 +351,9 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
             : game.blackTimeMs;
         await submitOnlineMove(game, profile.uid, move, nextPos, nextW, nextB);
       } catch (err) {
-        setErrorMsg(formatRoomError('Move failed', err));
+        const seat = myColor === 'w' ? 'white' : myColor === 'b' ? 'black' : 'none';
+        const stateInfo = `seat=${seat} status=${game.status} turn=${game.turn} ply=${game.plyCount} fmn=${game.fullMoveNumber}`;
+        setErrorMsg(`${formatRoomError('Move failed', err)} [${stateInfo}]`);
       } finally {
         setSubmittingMove(false);
       }
@@ -402,7 +404,11 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
     if (!profile || !isParticipant || !chatText.trim()) return;
     const text = chatText;
     setChatText('');
-    await sendChatMessage(gameId, profile, text);
+    try {
+      await sendChatMessage(gameId, profile, text);
+    } catch (err) {
+      setErrorMsg(formatRoomError('Message failed', err));
+    }
   };
 
   const handleRematch = async () => {
@@ -411,8 +417,12 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
       onNavigateGame(game.rematchGameId);
       return;
     }
-    const nextId = await createRematchGame(game, profile);
-    onNavigateGame(nextId);
+    try {
+      const nextId = await createRematchGame(game, profile);
+      onNavigateGame(nextId);
+    } catch (err) {
+      setErrorMsg(formatRoomError('Rematch failed', err));
+    }
   };
 
   const moveRows = useMemo(() => {
@@ -659,7 +669,11 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
                 {game.creatorUid === profile.uid && (
                   <button
                     type="button"
-                    onClick={() => void abortOnlineGame(game.id)}
+                    onClick={() =>
+                      void abortOnlineGame(game.id).catch((err) =>
+                        setErrorMsg(formatRoomError('Cancel failed', err))
+                      )
+                    }
                     className="px-3 py-2 rounded-lg border border-line text-xs text-ink-muted hover:text-ink transition-colors"
                   >
                     Cancel
@@ -675,14 +689,22 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void acceptDrawOffer(game.id)}
+                    onClick={() =>
+                      void acceptDrawOffer(game.id).catch((err) =>
+                        setErrorMsg(formatRoomError('Draw failed', err))
+                      )
+                    }
                     className="px-2.5 py-1 rounded bg-brass text-[#14161A] text-xs font-semibold"
                   >
                     Accept
                   </button>
                   <button
                     type="button"
-                    onClick={() => void offerOrClearDraw(game.id, '')}
+                    onClick={() =>
+                      void offerOrClearDraw(game.id, '').catch((err) =>
+                        setErrorMsg(formatRoomError('Decline failed', err))
+                      )
+                    }
                     className="px-2 py-1 rounded border border-line text-xs text-ink-muted hover:text-ink"
                   >
                     Decline
@@ -852,7 +874,9 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
               disabled={!isParticipant || game.status !== 'active'}
               onClick={() => {
                 if (!myColor) return;
-                void offerOrClearDraw(game.id, drawOfferedByMe ? '' : myColor);
+                void offerOrClearDraw(game.id, drawOfferedByMe ? '' : myColor).catch((err) =>
+                  setErrorMsg(formatRoomError('Draw offer failed', err))
+                );
               }}
               className={`flex flex-col items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-35 ${
                 drawOfferedByMe
@@ -870,7 +894,9 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
                 onClick={() => {
                   if (!myColor) return;
                   setConfirmResign(false);
-                  void resignOnlineGame(game.id, myColor);
+                  void resignOnlineGame(game.id, myColor).catch((err) =>
+                    setErrorMsg(formatRoomError('Resign failed', err))
+                  );
                 }}
                 className="flex flex-col items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-semibold text-[#F29A8E] bg-danger/20"
               >
