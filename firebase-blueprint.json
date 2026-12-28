@@ -217,6 +217,16 @@
           "type": "string",
           "maxLength": 20
         },
+        "variantCode": {
+          "type": "string",
+          "pattern": "^[12]-[01]-[01]-[01]-[01]$",
+          "description": "Optional encoded Ricochet variant preset flags (maxBounces-bumpers-cooldown-bankShot-portals)."
+        },
+        "cooldownState": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional encoded edge cooldown counters for Wall Cooldown mode."
+        },
         "turnStartedAt": {
           "type": "string",
           "format": "date-time"

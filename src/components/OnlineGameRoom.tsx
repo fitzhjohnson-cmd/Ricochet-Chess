@@ -42,6 +42,11 @@ import {
   sameSquare,
 } from '../game/engine';
 import {
+  decodeVariantRules,
+  formatRulesSummary,
+  isClassicRules,
+} from '../game/rules';
+import {
   playBounceSound,
   playCaptureSound,
   playMoveSound,
@@ -602,6 +607,14 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
               <div className="font-mono text-xs text-ink-muted tabular-nums">
                 Room {game.id} · {TIME_CONTROLS[game.timeControl].label} ·{' '}
                 {game.rated ? 'Rated' : 'Casual'}
+                {!isClassicRules(decodeVariantRules(game.variantCode)) && (
+                  <>
+                    {' · '}
+                    <span className="text-brass-soft">
+                      {formatRulesSummary(decodeVariantRules(game.variantCode))}
+                    </span>
+                  </>
+                )}
               </div>
               <button
                 type="button"
@@ -640,7 +653,7 @@ export const OnlineGameRoom: React.FC<OnlineGameRoomProps> = ({
               {game.status === 'finished'
                 ? endSummary
                 : bouncesActive
-                ? 'Bishop edge bounces active · Capture King to win'
+                ? `${position.rules.maxBounces === 2 ? '2× bishop bounces active' : 'Bishop edge bounces active'} · ${position.rules.bankShotOnly ? 'Bank-shot King capture' : 'Capture King to win'}`
                 : 'No bounces on Move 1 · Unlocks Move 2'}
             </p>
 

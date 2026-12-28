@@ -1,13 +1,17 @@
+import { CLASSIC_RULES, isBumperSquare, isEdgeCooled } from './rules';
 import {
   Board,
   BounceEdge,
+  BounceStep,
   CastlingRights,
   Color,
+  EdgeCooldowns,
   GamePosition,
   Move,
   Piece,
   PieceType,
   Square,
+  VariantRules,
 } from './types';
 
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -65,6 +69,8 @@ export function clonePosition(pos: GamePosition): GamePosition {
     winningMove: pos.winningMove ? { ...pos.winningMove } : null,
     isDraw: pos.isDraw,
     lastMove: pos.lastMove ? { ...pos.lastMove } : null,
+    rules: { ...pos.rules },
+    cooledEdges: { ...pos.cooledEdges },
   };
 }
 
@@ -81,7 +87,7 @@ export function createInitialBoard(): Board {
   return board;
 }
 
-export function createInitialPosition(): GamePosition {
+export function createInitialPosition(rules: VariantRules = CLASSIC_RULES): GamePosition {
   return {
     board: createInitialBoard(),
     turn: 'w',
@@ -94,6 +100,8 @@ export function createInitialPosition(): GamePosition {
     winningMove: null,
     isDraw: false,
     lastMove: null,
+    rules: { ...rules },
+    cooledEdges: {},
   };
 }
 
@@ -102,31 +110,33 @@ export function areBouncesEnabled(fullMoveNumber: number): boolean {
   return fullMoveNumber >= 2;
 }
 
-function getEdgeHit(row: number, col: number, dr: number, dc: number): { edge: BounceEdge; bdr: number; bdc: number } | null {
-  // Check whether this edge square reflects the diagonal inward by 90 degrees.
-  // Corners have no valid perpendicular continuation inside the 8x8 board.
+function getEdgeHit(
+  row: number,
+  col: number,
+  dr: number,
+  dc: number
+): { edge: BounceEdge; bdr: number; bdc: number } | null {
   const hitTop = row === 0 && dr === -1;
   const hitBottom = row === 7 && dr === 1;
   const hitLeft = col === 0 && dc === -1;
   const hitRight = col === 7 && dc === 1;
 
-  // Corner hit: both axes hit walls, so any 90-degree reflection immediately leaves the board.
   if ((hitTop || hitBottom) && (hitLeft || hitRight)) {
     return null;
   }
 
-  if (hitTop) {
-    return { edge: 'top', bdr: -dr, bdc: dc };
-  }
-  if (hitBottom) {
-    return { edge: 'bottom', bdr: -dr, bdc: dc };
-  }
-  if (hitLeft) {
-    return { edge: 'left', bdr: dr, bdc: -dc };
-  }
-  if (hitRight) {
-    return { edge: 'right', bdr: dr, bdc: -dc };
-  }
+  if (hitTop) return { edge: 'top', bdr: -dr, bdc: dc };
+  if (hitBottom) return { edge: 'bottom', bdr: -dr, bdc: dc };
+  if (hitLeft) return { edge: 'left', bdr: dr, bdc: -dc };
+  if (hitRight) return { edge: 'right', bdr: dr, bdc: -dc };
+  return null;
+}
+
+function getOrthogonalExitEdge(dr: number, dc: number): BounceEdge | null {
+  if (dr === -1 && dc === 0) return 'top';
+  if (dr === 1 && dc === 0) return 'bottom';
+  if (dr === 0 && dc === -1) return 'left';
+  if (dr === 0 && dc === 1) return 'right';
   return null;
 }
 
@@ -155,24 +165,161 @@ const KNIGHT_OFFSETS: readonly [number, number][] = [
   [2, 1],
 ];
 
+function isSquareBlockedByBumper(rules: VariantRules, row: number, col: number): boolean {
+  return isBumperSquare(rules, row, col);
+}
+
+function canCaptureTarget(rules: VariantRules, target: Piece, isBounce: boolean): boolean {
+  if (target.type === 'k' && rules.bankShotOnly && !isBounce) {
+    return false;
+  }
+  return true;
+}
+
 function generateBishopMoves(
   pos: GamePosition,
   from: Square,
   piece: Piece,
   allowBounce: boolean
 ): Move[] {
-  const moves: Move[] = [];
-  const { board } = pos;
+  const { board, rules, cooledEdges } = pos;
+  const maxBounces = allowBounce ? rules.maxBounces : 0;
 
-  for (const [dr, dc] of DIAGONALS) {
-    let r = from.row + dr;
-    let c = from.col + dc;
+  // Deduplicate moves ending on the same square, preferring fewer bounces.
+  const bestByDest = new Map<string, Move>();
+
+  const recordMove = (candidate: Move) => {
+    const key = `${candidate.to.row}-${candidate.to.col}`;
+    const existing = bestByDest.get(key);
+    const candBounces = candidate.bouncePath?.length ?? 0;
+    const existBounces = existing ? existing.bouncePath?.length ?? 0 : Infinity;
+    if (!existing || candBounces < existBounces) {
+      bestByDest.set(key, candidate);
+    }
+  };
+
+  const traceRay = (
+    startR: number,
+    startC: number,
+    dr: number,
+    dc: number,
+    path: BounceStep[]
+  ) => {
+    let r = startR + dr;
+    let c = startC + dc;
+    const hasBounced = path.length > 0;
 
     while (inBounds(r, c)) {
+      // Cannot land back on starting square
+      if (r === from.row && c === from.col) break;
+
+      // Bumper pillars are solid — bishop cannot enter them directly
+      if (isSquareBlockedByBumper(rules, r, c)) break;
+
       const target = board[r][c];
       if (target) {
-        if (target.color !== piece.color) {
-          moves.push({
+        if (target.color !== piece.color && canCaptureTarget(rules, target, hasBounced)) {
+          recordMove({
+            from,
+            to: { row: r, col: c },
+            piece,
+            captured: target,
+            bounceSquare: path[0]?.square,
+            bounceEdge: path[0]?.edge,
+            bouncePath: path.length > 0 ? path : undefined,
+            isKingCapture: target.type === 'k',
+          });
+        }
+        // Occupied square always stops this ray (cannot bounce off occupied edge)
+        break;
+      }
+
+      // Empty square — direct destination (or bounce leg destination)
+      recordMove({
+        from,
+        to: { row: r, col: c },
+        piece,
+        bounceSquare: path[0]?.square,
+        bounceEdge: path[0]?.edge,
+        bouncePath: path.length > 0 ? path : undefined,
+      });
+
+      if (path.length < maxBounces) {
+        const alreadyVisited = path.some((step) => step.square.row === r && step.square.col === c);
+
+        if (!alreadyVisited) {
+          // 1) Empty outer edge bounce (90° inward reflection)
+          const edgeHit = getEdgeHit(r, c, dr, dc);
+          if (edgeHit) {
+            const cooled = rules.wallCooldown && isEdgeCooled(cooledEdges, edgeHit.edge);
+            if (!cooled) {
+              const nextStep: BounceStep = {
+                square: { row: r, col: c },
+                edge: edgeHit.edge,
+              };
+              traceRay(r, c, edgeHit.bdr, edgeHit.bdc, [...path, nextStep]);
+            }
+            // Stop first leg after reaching an edge
+            break;
+          }
+
+          // 2) Neutral center bumper pillar bounce (90° perpendicular deflection)
+          const nr = r + dr;
+          const nc = c + dc;
+          if (inBounds(nr, nc) && isSquareBlockedByBumper(rules, nr, nc)) {
+            const nextStep: BounceStep = {
+              square: { row: r, col: c },
+              bumperSquare: { row: nr, col: nc },
+            };
+            const nextPath = [...path, nextStep];
+            // Both 90-degree perpendicular directions away from the bumper corner
+            traceRay(r, c, -dr, dc, nextPath);
+            traceRay(r, c, dr, -dc, nextPath);
+            break;
+          }
+        }
+      }
+
+      r += dr;
+      c += dc;
+    }
+  };
+
+  for (const [dr, dc] of DIAGONALS) {
+    traceRay(from.row, from.col, dr, dc, []);
+  }
+
+  return Array.from(bestByDest.values());
+}
+
+function generateRookMoves(pos: GamePosition, from: Square, piece: Piece): Move[] {
+  const { board, rules } = pos;
+  const moves: Move[] = [];
+  const seen = new Set<string>();
+
+  const pushMove = (m: Move) => {
+    const key = `${m.to.row}-${m.to.col}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      moves.push(m);
+    }
+  };
+
+  for (const [dr, dc] of ORTHOGONALS) {
+    let r = from.row + dr;
+    let c = from.col + dc;
+    let hitBlocker = false;
+    let lastEmptyEdge: Square | null = null;
+
+    while (inBounds(r, c)) {
+      if (isSquareBlockedByBumper(rules, r, c)) {
+        hitBlocker = true;
+        break;
+      }
+      const target = board[r][c];
+      if (target) {
+        if (target.color !== piece.color && canCaptureTarget(rules, target, false)) {
+          pushMove({
             from,
             to: { row: r, col: c },
             piece,
@@ -180,58 +327,52 @@ function generateBishopMoves(
             isKingCapture: target.type === 'k',
           });
         }
-        // Occupied edge square cannot be bounced off; ray always stops here.
+        hitBlocker = true;
         break;
       }
-
-      // Direct move to empty square (including empty edge square itself).
-      moves.push({
-        from,
-        to: { row: r, col: c },
-        piece,
-      });
-
-      // Only Bishops bounce, up to 1 time, off an EMPTY edge square at 90 degrees onto perpendicular diagonal.
-      if (allowBounce) {
-        const edgeHit = getEdgeHit(r, c, dr, dc);
-        if (edgeHit) {
-          let br = r + edgeHit.bdr;
-          let bc = c + edgeHit.bdc;
-          const bounceSquare: Square = { row: r, col: c };
-
-          while (inBounds(br, bc)) {
-            const bTarget = board[br][bc];
-            if (bTarget) {
-              if (bTarget.color !== piece.color) {
-                moves.push({
-                  from,
-                  to: { row: br, col: bc },
-                  piece,
-                  captured: bTarget,
-                  bounceSquare,
-                  bounceEdge: edgeHit.edge,
-                  isKingCapture: bTarget.type === 'k',
-                });
-              }
-              break;
-            }
-            moves.push({
-              from,
-              to: { row: br, col: bc },
-              piece,
-              bounceSquare,
-              bounceEdge: edgeHit.edge,
-            });
-            br += edgeHit.bdr;
-            bc += edgeHit.bdc;
-          }
-          // Stop first leg after reaching the edge.
-          break;
-        }
-      }
-
+      pushMove({ from, to: { row: r, col: c }, piece });
+      lastEmptyEdge = { row: r, col: c };
       r += dr;
       c += dc;
+    }
+
+    // Portal Rooks: wrap once to the opposite edge if leaving an empty edge square
+    if (rules.portalEdges && !hitBlocker) {
+      const exitSquare = lastEmptyEdge ?? (from.row === 0 || from.row === 7 || from.col === 0 || from.col === 7 ? from : null);
+      const edge = getOrthogonalExitEdge(dr, dc);
+      if (exitSquare && edge) {
+        let wr = dr === 1 ? 0 : dr === -1 ? 7 : exitSquare.row;
+        let wc = dc === 1 ? 0 : dc === -1 ? 7 : exitSquare.col;
+        const entrySquare: Square = { row: wr, col: wc };
+        const wrapInfo = { exitSquare, entrySquare, edge };
+
+        // Must wrap onto a different square (skip if blocked by bumper or friendly piece)
+        while (inBounds(wr, wc) && !(wr === from.row && wc === from.col)) {
+          if (isSquareBlockedByBumper(rules, wr, wc)) break;
+          const target = board[wr][wc];
+          if (target) {
+            if (target.color !== piece.color && canCaptureTarget(rules, target, false)) {
+              pushMove({
+                from,
+                to: { row: wr, col: wc },
+                piece,
+                captured: target,
+                portalWrap: wrapInfo,
+                isKingCapture: target.type === 'k',
+              });
+            }
+            break;
+          }
+          pushMove({
+            from,
+            to: { row: wr, col: wc },
+            piece,
+            portalWrap: wrapInfo,
+          });
+          wr += dr;
+          wc += dc;
+        }
+      }
     }
   }
 
@@ -239,19 +380,21 @@ function generateBishopMoves(
 }
 
 function generateSlidingMoves(
-  board: Board,
+  pos: GamePosition,
   from: Square,
   piece: Piece,
   directions: readonly [number, number][]
 ): Move[] {
+  const { board, rules } = pos;
   const moves: Move[] = [];
   for (const [dr, dc] of directions) {
     let r = from.row + dr;
     let c = from.col + dc;
     while (inBounds(r, c)) {
+      if (isSquareBlockedByBumper(rules, r, c)) break;
       const target = board[r][c];
       if (target) {
-        if (target.color !== piece.color) {
+        if (target.color !== piece.color && canCaptureTarget(rules, target, false)) {
           moves.push({
             from,
             to: { row: r, col: c },
@@ -272,13 +415,17 @@ function generateSlidingMoves(
 
 function generatePawnMoves(pos: GamePosition, from: Square, piece: Piece): Move[] {
   const moves: Move[] = [];
-  const { board, enPassantTarget } = pos;
+  const { board, enPassantTarget, rules } = pos;
   const dir = piece.color === 'w' ? -1 : 1;
   const startRow = piece.color === 'w' ? 6 : 1;
   const promoRow = piece.color === 'w' ? 0 : 7;
 
   const oneR = from.row + dir;
-  if (inBounds(oneR, from.col) && !board[oneR][from.col]) {
+  if (
+    inBounds(oneR, from.col) &&
+    !board[oneR][from.col] &&
+    !isSquareBlockedByBumper(rules, oneR, from.col)
+  ) {
     if (oneR === promoRow) {
       for (const promo of ['q', 'r', 'b', 'n'] as PieceType[]) {
         moves.push({ from, to: { row: oneR, col: from.col }, piece, promotion: promo });
@@ -286,7 +433,11 @@ function generatePawnMoves(pos: GamePosition, from: Square, piece: Piece): Move[
     } else {
       moves.push({ from, to: { row: oneR, col: from.col }, piece });
       const twoR = from.row + dir * 2;
-      if (from.row === startRow && !board[twoR][from.col]) {
+      if (
+        from.row === startRow &&
+        !board[twoR][from.col] &&
+        !isSquareBlockedByBumper(rules, twoR, from.col)
+      ) {
         moves.push({ from, to: { row: twoR, col: from.col }, piece });
       }
     }
@@ -294,9 +445,9 @@ function generatePawnMoves(pos: GamePosition, from: Square, piece: Piece): Move[
 
   for (const dc of [-1, 1]) {
     const capC = from.col + dc;
-    if (!inBounds(oneR, capC)) continue;
+    if (!inBounds(oneR, capC) || isSquareBlockedByBumper(rules, oneR, capC)) continue;
     const target = board[oneR][capC];
-    if (target && target.color !== piece.color) {
+    if (target && target.color !== piece.color && canCaptureTarget(rules, target, false)) {
       if (oneR === promoRow) {
         for (const promo of ['q', 'r', 'b', 'n'] as PieceType[]) {
           moves.push({
@@ -334,16 +485,17 @@ function generatePawnMoves(pos: GamePosition, from: Square, piece: Piece): Move[
   return moves;
 }
 
-function generateKnightMoves(board: Board, from: Square, piece: Piece): Move[] {
+function generateKnightMoves(pos: GamePosition, from: Square, piece: Piece): Move[] {
+  const { board, rules } = pos;
   const moves: Move[] = [];
   for (const [dr, dc] of KNIGHT_OFFSETS) {
     const r = from.row + dr;
     const c = from.col + dc;
-    if (!inBounds(r, c)) continue;
+    if (!inBounds(r, c) || isSquareBlockedByBumper(rules, r, c)) continue;
     const target = board[r][c];
     if (!target) {
       moves.push({ from, to: { row: r, col: c }, piece });
-    } else if (target.color !== piece.color) {
+    } else if (target.color !== piece.color && canCaptureTarget(rules, target, false)) {
       moves.push({
         from,
         to: { row: r, col: c },
@@ -358,18 +510,18 @@ function generateKnightMoves(board: Board, from: Square, piece: Piece): Move[] {
 
 function generateKingMoves(pos: GamePosition, from: Square, piece: Piece): Move[] {
   const moves: Move[] = [];
-  const { board, castling } = pos;
+  const { board, castling, rules } = pos;
 
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       if (dr === 0 && dc === 0) continue;
       const r = from.row + dr;
       const c = from.col + dc;
-      if (!inBounds(r, c)) continue;
+      if (!inBounds(r, c) || isSquareBlockedByBumper(rules, r, c)) continue;
       const target = board[r][c];
       if (!target) {
         moves.push({ from, to: { row: r, col: c }, piece });
-      } else if (target.color !== piece.color) {
+      } else if (target.color !== piece.color && canCaptureTarget(rules, target, false)) {
         moves.push({
           from,
           to: { row: r, col: c },
@@ -381,8 +533,6 @@ function generateKingMoves(pos: GamePosition, from: Square, piece: Piece): Move[
     }
   }
 
-  // No check restrictions apply in this variant, so castling only requires
-  // unmoved king & rook and empty squares between them.
   const homeRow = piece.color === 'w' ? 7 : 0;
   if (from.row === homeRow && from.col === 4) {
     const canK = piece.color === 'w' ? castling.wK : castling.bK;
@@ -395,12 +545,7 @@ function generateKingMoves(pos: GamePosition, from: Square, piece: Piece): Move[
       !board[homeRow][5] &&
       !board[homeRow][6]
     ) {
-      moves.push({
-        from,
-        to: { row: homeRow, col: 6 },
-        piece,
-        isCastle: 'kingside',
-      });
+      moves.push({ from, to: { row: homeRow, col: 6 }, piece, isCastle: 'kingside' });
     }
     if (
       canQ &&
@@ -410,22 +555,13 @@ function generateKingMoves(pos: GamePosition, from: Square, piece: Piece): Move[
       !board[homeRow][2] &&
       !board[homeRow][3]
     ) {
-      moves.push({
-        from,
-        to: { row: homeRow, col: 2 },
-        piece,
-        isCastle: 'queenside',
-      });
+      moves.push({ from, to: { row: homeRow, col: 2 }, piece, isCastle: 'queenside' });
     }
   }
 
   return moves;
 }
 
-/**
- * Generates all legal moves from a specific square.
- * Note: No check/checkmate restrictions apply. Bishops may bounce once off empty edges starting Move 2.
- */
 export function getLegalMovesForSquare(pos: GamePosition, sq: Square): Move[] {
   if (pos.winner || pos.isDraw) return [];
   const piece = pos.board[sq.row][sq.col];
@@ -437,14 +573,14 @@ export function getLegalMovesForSquare(pos: GamePosition, sq: Square): Move[] {
     case 'p':
       return generatePawnMoves(pos, sq, piece);
     case 'n':
-      return generateKnightMoves(pos.board, sq, piece);
+      return generateKnightMoves(pos, sq, piece);
     case 'b':
       return generateBishopMoves(pos, sq, piece, allowBounce);
     case 'r':
-      return generateSlidingMoves(pos.board, sq, piece, ORTHOGONALS);
+      return generateRookMoves(pos, sq, piece);
     case 'q':
       // Queens strictly CANNOT bounce.
-      return generateSlidingMoves(pos.board, sq, piece, [...ORTHOGONALS, ...DIAGONALS]);
+      return generateSlidingMoves(pos, sq, piece, [...ORTHOGONALS, ...DIAGONALS]);
     case 'k':
       return generateKingMoves(pos, sq, piece);
   }
@@ -467,10 +603,6 @@ export function getAllLegalMoves(pos: GamePosition, forColor?: Color): Move[] {
   return all;
 }
 
-/**
- * Returns all moves by `attackerColor` that can capture `targetColor`'s King on the next turn.
- * Purely informational (no check restriction exists).
- */
 export function getKingThreats(pos: GamePosition, targetColor: Color): Move[] {
   if (pos.winner || pos.isDraw) return [];
   const attackerColor = oppositeColor(targetColor);
@@ -515,7 +647,15 @@ export function formatMoveNotation(move: Move): { notation: string; bounceLabel?
 
   const promo = move.promotion ? `=${move.promotion.toUpperCase()}` : '';
   const kingCap = move.isKingCapture ? '!' : '';
-  const bounceLabel = move.bounceSquare ? squareToAlgebraic(move.bounceSquare) : undefined;
+
+  let bounceLabel: string | undefined;
+  if (move.bouncePath && move.bouncePath.length > 0) {
+    bounceLabel = move.bouncePath.map((s) => squareToAlgebraic(s.square)).join('→');
+  } else if (move.bounceSquare) {
+    bounceLabel = squareToAlgebraic(move.bounceSquare);
+  } else if (move.portalWrap) {
+    bounceLabel = `portal ${move.portalWrap.edge}`;
+  }
 
   return {
     notation: `${prefix}${dest}${promo}${kingCap}`,
@@ -541,14 +681,10 @@ export function applyMove(pos: GamePosition, move: Move): GamePosition {
   }
 
   if (capturedPiece) {
-    if (movingPiece.color === 'w') {
-      nextCapWhite.push(capturedPiece);
-    } else {
-      nextCapBlack.push(capturedPiece);
-    }
+    if (movingPiece.color === 'w') nextCapWhite.push(capturedPiece);
+    else nextCapBlack.push(capturedPiece);
   }
 
-  // Handle castling rook movement
   if (move.isCastle === 'kingside') {
     const row = move.from.row;
     const rook = nextBoard[row][7];
@@ -561,12 +697,10 @@ export function applyMove(pos: GamePosition, move: Move): GamePosition {
     nextBoard[row][3] = rook;
   }
 
-  // Place moving/promoted piece
   nextBoard[move.to.row][move.to.col] = move.promotion
     ? { type: move.promotion, color: movingPiece.color }
     : movingPiece;
 
-  // Update castling rights
   if (movingPiece.type === 'k') {
     if (movingPiece.color === 'w') {
       nextCastling.wK = false;
@@ -585,13 +719,25 @@ export function applyMove(pos: GamePosition, move: Move): GamePosition {
   if (move.to.row === 0 && move.to.col === 0) nextCastling.bQ = false;
   if (move.to.row === 0 && move.to.col === 7) nextCastling.bK = false;
 
-  // Update en passant target
   let nextEnPassant: Square | null = null;
   if (movingPiece.type === 'p' && Math.abs(move.to.row - move.from.row) === 2) {
     nextEnPassant = {
       row: (move.from.row + move.to.row) / 2,
       col: move.from.col,
     };
+  }
+
+  // Advance wall cooldowns (1 full turn = 2 plies)
+  const nextCooled: EdgeCooldowns = {};
+  if (pos.rules.wallCooldown) {
+    for (const edge of ['top', 'bottom', 'left', 'right'] as BounceEdge[]) {
+      const rem = (pos.cooledEdges[edge] ?? 0) - 1;
+      if (rem > 0) nextCooled[edge] = rem;
+    }
+    const steps = move.bouncePath ?? (move.bounceEdge && move.bounceSquare ? [{ square: move.bounceSquare, edge: move.bounceEdge }] : []);
+    for (const step of steps) {
+      if (step.edge) nextCooled[step.edge] = 2;
+    }
   }
 
   const isKingCapture = capturedPiece?.type === 'k';
@@ -616,6 +762,8 @@ export function applyMove(pos: GamePosition, move: Move): GamePosition {
     winningMove: isKingCapture ? executedMove : null,
     isDraw: false,
     lastMove: executedMove,
+    rules: { ...pos.rules },
+    cooledEdges: nextCooled,
   };
 
   if (!isKingCapture && getAllLegalMoves(nextPos).length === 0) {

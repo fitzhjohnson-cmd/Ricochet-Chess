@@ -208,6 +208,8 @@ service cloud.firestore {
           'winner',
           'endReason',
           'rematchGameId',
+          'variantCode',
+          'cooldownState',
           'turnStartedAt',
           'createdAt',
           'updatedAt'
@@ -254,6 +256,8 @@ service cloud.firestore {
           'aborted'
         ]
         && isBoundedString(data.rematchGameId, 0, 20)
+        && (!('variantCode' in data) || (data.variantCode is string && data.variantCode.matches('^[12]-[01]-[01]-[01]-[01]$')))
+        && (!('cooldownState' in data) || isBoundedString(data.cooldownState, 0, 20))
         && data.turnStartedAt is timestamp
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -456,7 +460,6 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && isValidGameCode(gameId)
-        && isValidGame(incoming())
         && incoming().id == existing().id
         && incoming().creatorUid == existing().creatorUid
         && incoming().hostColor == existing().hostColor
@@ -478,6 +481,9 @@ service cloud.firestore {
               (existing().whiteUid == ''
                 && incoming().whiteUid == request.auth.uid
                 && incoming().blackUid == existing().blackUid
+                && isBoundedString(incoming().whiteName, 1, 40)
+                && incoming().whiteRating is number && incoming().whiteRating >= 0 && incoming().whiteRating <= 3500
+                && isBoundedString(incoming().whitePhoto, 0, 500)
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'whiteUid', 'whiteName', 'whiteRating', 'whitePhoto', 'status', 'turnStartedAt', 'updatedAt'
                 ]))
@@ -485,6 +491,9 @@ service cloud.firestore {
               (existing().blackUid == ''
                 && incoming().blackUid == request.auth.uid
                 && incoming().whiteUid == existing().whiteUid
+                && isBoundedString(incoming().blackName, 1, 40)
+                && incoming().blackRating is number && incoming().blackRating >= 0 && incoming().blackRating <= 3500
+                && isBoundedString(incoming().blackPhoto, 0, 500)
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'blackUid', 'blackName', 'blackRating', 'blackPhoto', 'status', 'turnStartedAt', 'updatedAt'
                 ]))
@@ -505,11 +514,22 @@ service cloud.firestore {
           (
             existing().status == 'active'
             && isMyTurn(existing())
+            && incoming().turn in ['w', 'b']
             && incoming().turn != existing().turn
+            && incoming().plyCount is number
             && incoming().plyCount == existing().plyCount + 1
+            && incoming().fullMoveNumber is number
             && incoming().fullMoveNumber >= existing().fullMoveNumber
             && incoming().fullMoveNumber <= existing().fullMoveNumber + 1
+            && isBoundedString(incoming().boardFen, 15, 90)
+            && isBoundedString(incoming().castling, 1, 4)
+            && isBoundedString(incoming().enPassant, 0, 2)
+            && incoming().capturedByWhite is list && incoming().capturedByWhite.size() <= 16
+            && incoming().capturedByBlack is list && incoming().capturedByBlack.size() <= 16
             && incoming().hasLastMove == true
+            && incoming().lastMove is map
+            && incoming().whiteTimeMs is number && incoming().whiteTimeMs >= 0 && incoming().whiteTimeMs <= 7200000
+            && incoming().blackTimeMs is number && incoming().blackTimeMs >= 0 && incoming().blackTimeMs <= 7200000
             && incoming().drawOfferBy == ''
             && incoming().turnStartedAt == request.time
             && (
@@ -517,6 +537,7 @@ service cloud.firestore {
               || (incoming().status == 'finished' && incoming().endReason in ['king_capture', 'bounce_king_capture'] && incoming().winner == existing().turn)
               || (incoming().status == 'finished' && incoming().endReason == 'stalemate' && incoming().winner == '')
             )
+            && (!('cooldownState' in incoming()) || isBoundedString(incoming().cooldownState, 0, 20))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'boardFen',
               'turn',
@@ -534,6 +555,7 @@ service cloud.firestore {
               'status',
               'winner',
               'endReason',
+              'cooldownState',
               'turnStartedAt',
               'updatedAt'
             ])

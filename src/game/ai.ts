@@ -93,7 +93,10 @@ function orderMoves(moves: Move[]): Move[] {
         s += BASE_VALUE[m.promotion];
       }
       if (m.bounceSquare) {
-        s += 25;
+        s += m.bouncePath && m.bouncePath.length >= 2 ? 32 : 25;
+      }
+      if (m.portalWrap) {
+        s += 22;
       }
       if (m.isCastle) {
         s += 40;

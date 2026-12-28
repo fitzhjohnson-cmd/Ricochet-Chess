@@ -25,12 +25,20 @@ import {
 } from '../game/fen';
 import { formatMoveNotation, squareToAlgebraic } from '../game/engine';
 import {
+  decodeCooldowns,
+  decodeVariantRules,
+  encodeCooldowns,
+  encodeVariantRules,
+  isClassicRules,
+} from '../game/rules';
+import {
   BounceEdge,
   Color,
   GamePosition,
   Move,
   Piece,
   PieceType,
+  VariantRules,
 } from '../game/types';
 import {
   OperationType,
@@ -122,6 +130,8 @@ export interface OnlineGame {
     | 'stalemate'
     | 'aborted';
   rematchGameId: string;
+  variantCode?: string;
+  cooldownState?: string;
   turnStartedAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
@@ -227,6 +237,8 @@ export function onlineGameToPosition(game: OnlineGame): GamePosition {
     winningMove: game.winner ? lastMove : null,
     isDraw: game.status === 'finished' && game.winner === '',
     lastMove,
+    rules: decodeVariantRules(game.variantCode),
+    cooledEdges: decodeCooldowns(game.cooldownState),
   };
 }
 
@@ -290,6 +302,7 @@ export async function createOnlineGame(
     timeControl: TimeControlKey;
     isPublic: boolean;
     rated: boolean;
+    variantRules?: VariantRules;
   }
 ): Promise<string> {
   const gameId = generateGameCode();
@@ -297,8 +310,10 @@ export async function createOnlineGame(
   const hostColor: Color =
     options.side === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : options.side;
   const tc = TIME_CONTROLS[options.timeControl];
+  const rules = options.variantRules;
+  const includeVariant = rules && !isClassicRules(rules);
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     id: gameId,
     creatorUid: profile.uid,
     hostColor,
@@ -336,6 +351,11 @@ export async function createOnlineGame(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+
+  if (includeVariant && rules) {
+    payload.variantCode = encodeVariantRules(rules);
+    payload.cooldownState = '';
+  }
 
   try {
     await setDoc(doc(db, 'games', gameId), payload);
@@ -444,27 +464,33 @@ export async function submitOnlineMove(
     ? Math.max(0, Math.min(7_200_000, Math.round(nextBlackTimeMs)))
     : 0;
 
+  const updatePayload: Record<string, unknown> = {
+    boardFen: boardToFen(nextPos.board),
+    turn: nextPos.turn,
+    fullMoveNumber: nextPos.fullMoveNumber,
+    castling: castlingToString(nextPos.castling),
+    enPassant: nextPos.enPassantTarget ? squareToAlgebraic(nextPos.enPassantTarget) : '',
+    plyCount: nextPly,
+    capturedByWhite: nextPos.capturedByWhite.map((p) => p.type).slice(0, 16),
+    capturedByBlack: nextPos.capturedByBlack.map((p) => p.type).slice(0, 16),
+    hasLastMove: true,
+    lastMove: serializedLast,
+    whiteTimeMs: safeWhiteMs,
+    blackTimeMs: safeBlackMs,
+    drawOfferBy: '',
+    status,
+    winner,
+    endReason,
+    turnStartedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (nextPos.rules.wallCooldown || game.cooldownState !== undefined) {
+    updatePayload.cooldownState = encodeCooldowns(nextPos.cooledEdges);
+  }
+
   try {
-    await updateDoc(gameRef, {
-      boardFen: boardToFen(nextPos.board),
-      turn: nextPos.turn,
-      fullMoveNumber: nextPos.fullMoveNumber,
-      castling: castlingToString(nextPos.castling),
-      enPassant: nextPos.enPassantTarget ? squareToAlgebraic(nextPos.enPassantTarget) : '',
-      plyCount: nextPly,
-      capturedByWhite: nextPos.capturedByWhite.map((p) => p.type).slice(0, 16),
-      capturedByBlack: nextPos.capturedByBlack.map((p) => p.type).slice(0, 16),
-      hasLastMove: true,
-      lastMove: serializedLast,
-      whiteTimeMs: safeWhiteMs,
-      blackTimeMs: safeBlackMs,
-      drawOfferBy: '',
-      status,
-      winner,
-      endReason,
-      turnStartedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(gameRef, updatePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -566,6 +592,7 @@ export async function createRematchGame(
     timeControl: finishedGame.timeControl,
     isPublic: false,
     rated: finishedGame.rated,
+    variantRules: decodeVariantRules(finishedGame.variantCode),
   });
 
   if (!finishedGame.rematchGameId) {

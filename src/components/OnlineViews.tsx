@@ -8,6 +8,7 @@ import {
   fetchMyGames,
   subscribeOpenLobbyGames,
 } from '../firebase/onlineService';
+import { decodeVariantRules, formatRulesSummary, isClassicRules } from '../game/rules';
 
 export function formatClockMs(ms: number): string {
   const clamped = Math.max(0, Math.ceil(ms / 1000));
@@ -232,7 +233,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                             : 'Play Black'}
                         </td>
                         <td className="py-3 px-4 text-xs text-ink-muted">
-                          {g.rated ? 'Rated' : 'Casual'}
+                          <div>{g.rated ? 'Rated' : 'Casual'}</div>
+                          {!isClassicRules(decodeVariantRules(g.variantCode)) && (
+                            <div className="text-[11px] text-brass-soft">
+                              {formatRulesSummary(decodeVariantRules(g.variantCode))}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-2">

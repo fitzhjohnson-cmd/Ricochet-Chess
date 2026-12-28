@@ -68,7 +68,9 @@ import { OnlineGameRoom } from './components/OnlineGameRoom';
 import { LeaderboardView, LobbyView, PlayerAvatar } from './components/OnlineViews';
 import { PromotionModal } from './components/PromotionModal';
 import { RulesModal } from './components/RulesModal';
+import { VariantPicker } from './components/VariantPicker';
 import { VictoryOverlay } from './components/VictoryOverlay';
+import { formatRulesSummary, isClassicRules } from './game/rules';
 
 type AppRoute = 'play' | 'lobby' | 'leaderboard' | 'online_game';
 type SetupMode = 'online' | 'ai' | 'pvp';
@@ -161,7 +163,9 @@ export default function App() {
 
   // Local game state
   const [phase, setPhase] = useState<GamePhase>('TITLE_MENU');
-  const [position, setPosition] = useState<GamePosition>(() => createInitialPosition());
+  const [position, setPosition] = useState<GamePosition>(() =>
+    createInitialPosition(prefs.variantRules)
+  );
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [humanColor, setHumanColor] = useState<Color>('w');
   const [flipped, setFlipped] = useState<boolean>(false);
@@ -254,6 +258,7 @@ export default function App() {
         timeControl,
         isPublic: onlinePublic,
         rated: onlineRated,
+        variantRules: prefs.variantRules,
       });
       openOnlineGame(gameId);
     } catch (err) {
@@ -261,7 +266,16 @@ export default function App() {
     } finally {
       setCreatingGame(false);
     }
-  }, [profile, onlineSide, timeControl, onlinePublic, onlineRated, handleSignIn, openOnlineGame]);
+  }, [
+    profile,
+    onlineSide,
+    timeControl,
+    onlinePublic,
+    onlineRated,
+    prefs.variantRules,
+    handleSignIn,
+    openOnlineGame,
+  ]);
 
   // Persist local preferences & stats
   useEffect(() => {
@@ -411,7 +425,7 @@ export default function App() {
       navigateRoute('play');
       setHumanColor(chosenSide);
       setFlipped(mode === 'ai' ? chosenSide === 'b' : false);
-      setPosition(createInitialPosition());
+      setPosition(createInitialPosition(prefs.variantRules));
       setHistory([]);
       setSelectedSquare(null);
       setPendingPromotion(null);
@@ -419,7 +433,7 @@ export default function App() {
       setAnimationKey(0);
       setPhase('PLAYING');
     },
-    [clearAITimer, prefs.mode, prefs.playerSide, navigateRoute]
+    [clearAITimer, prefs.mode, prefs.playerSide, prefs.variantRules, navigateRoute]
   );
 
   const returnToSetup = useCallback(() => {
@@ -741,7 +755,11 @@ export default function App() {
               )}
 
               <ChessBoard
-                position={position}
+                position={
+                  phase === 'TITLE_MENU'
+                    ? createInitialPosition(prefs.variantRules)
+                    : position
+                }
                 flipped={flipped}
                 interactive={phase === 'PLAYING' && !isAITurn && !pendingPromotion}
                 selectedSquare={selectedSquare}
@@ -834,6 +852,11 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+
+                    <VariantPicker
+                      value={prefs.variantRules}
+                      onChange={(next) => setPrefs((p) => ({ ...p, variantRules: next }))}
+                    />
 
                     {setupMode === 'online' ? (
                       <div className="space-y-3.5">
@@ -1025,11 +1048,25 @@ export default function App() {
                     <div className="mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-1 text-xs text-ink-muted">
                       <span className={bouncesActive ? 'text-brass-soft font-medium' : ''}>
                         {bouncesActive
-                          ? 'Bishop edge bounces active'
+                          ? position.rules.maxBounces === 2
+                            ? '2× bishop bounces active'
+                            : 'Bishop edge bounces active'
                           : 'No bounces on Move 1'}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>Capture King to win</span>
+                      <span>
+                        {position.rules.bankShotOnly
+                          ? 'Bank-shot King capture'
+                          : 'Capture King to win'}
+                      </span>
+                      {!isClassicRules(position.rules) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-brass-soft">
+                            {formatRulesSummary(position.rules)}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     {kingThreatMoves.length > 0 && !position.winner && (

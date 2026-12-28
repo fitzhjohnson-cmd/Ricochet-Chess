@@ -23,6 +23,31 @@ export interface CastlingRights {
   bQ: boolean;
 }
 
+export interface VariantRules {
+  maxBounces: 1 | 2;
+  bumperPillars: boolean;
+  wallCooldown: boolean;
+  bankShotOnly: boolean;
+  portalEdges: boolean;
+}
+
+export type VariantPresetId =
+  | 'classic'
+  | 'pinball'
+  | 'bumpers'
+  | 'cooldown'
+  | 'bankshot'
+  | 'portals'
+  | 'custom';
+
+export type EdgeCooldowns = Partial<Record<BounceEdge, number>>;
+
+export interface BounceStep {
+  square: Square;
+  edge?: BounceEdge;
+  bumperSquare?: Square;
+}
+
 export interface Move {
   from: Square;
   to: Square;
@@ -33,6 +58,12 @@ export interface Move {
   isCastle?: 'kingside' | 'queenside';
   bounceSquare?: Square;
   bounceEdge?: BounceEdge;
+  bouncePath?: BounceStep[];
+  portalWrap?: {
+    exitSquare: Square;
+    entrySquare: Square;
+    edge: BounceEdge;
+  };
   isKingCapture?: boolean;
 }
 
@@ -57,6 +88,8 @@ export interface GamePosition {
   winningMove: Move | null;
   isDraw: boolean;
   lastMove: Move | null;
+  rules: VariantRules;
+  cooledEdges: EdgeCooldowns;
 }
 
 export type GamePhase = 'TITLE_MENU' | 'PLAYING' | 'GAME_OVER';
@@ -79,4 +112,5 @@ export interface Preferences {
   playerSide: Color | 'random';
   muted: boolean;
   showAllBounces: boolean;
+  variantRules: VariantRules;
 }

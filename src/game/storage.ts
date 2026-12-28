@@ -1,4 +1,5 @@
-import { GameStats, Preferences } from './types';
+import { CLASSIC_RULES } from './rules';
+import { GameStats, Preferences, VariantRules } from './types';
 
 const PREFS_KEY = 'ricochet_chess_prefs_v1';
 const STATS_KEY = 'ricochet_chess_stats_v1';
@@ -9,6 +10,7 @@ export const DEFAULT_PREFS: Preferences = {
   playerSide: 'w',
   muted: false,
   showAllBounces: false,
+  variantRules: { ...CLASSIC_RULES },
 };
 
 export const DEFAULT_STATS: GameStats = {
@@ -18,6 +20,16 @@ export const DEFAULT_STATS: GameStats = {
   bounceKingCaptures: 0,
   fastestWinMoves: null,
 };
+
+function sanitizeRules(raw: Partial<VariantRules> | undefined): VariantRules {
+  return {
+    maxBounces: raw?.maxBounces === 2 ? 2 : 1,
+    bumperPillars: Boolean(raw?.bumperPillars),
+    wallCooldown: Boolean(raw?.wallCooldown),
+    bankShotOnly: Boolean(raw?.bankShotOnly),
+    portalEdges: Boolean(raw?.portalEdges),
+  };
+}
 
 export function loadPreferences(): Preferences {
   try {
@@ -31,6 +43,7 @@ export function loadPreferences(): Preferences {
         parsed.playerSide === 'b' || parsed.playerSide === 'random' ? parsed.playerSide : 'w',
       muted: Boolean(parsed.muted),
       showAllBounces: Boolean(parsed.showAllBounces),
+      variantRules: sanitizeRules(parsed.variantRules),
     };
   } catch {
     return DEFAULT_PREFS;
